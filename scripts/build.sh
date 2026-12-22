@@ -2,10 +2,10 @@
 # Build a Solstice Incus image with distrobuilder.
 # Only amd64 and arm64 are supported — other architectures are
 # intentionally not built (no other nodes need them).
-# Usage: ./scripts/build.sh <debian|ubuntu> <release> [amd64|arm64] [--container]
+# Usage: ./scripts/build.sh <debian|ubuntu|almalinux|rockylinux|alpine|fedora|archlinux|centos> <release> [amd64|arm64] [--container]
 set -euo pipefail
 
-DISTRO="${1:?usage: build.sh <debian|ubuntu> <release> [amd64|arm64] [--container]}"
+DISTRO="${1:?usage: build.sh <debian|ubuntu|almalinux|rockylinux|alpine|fedora|archlinux|centos> <release> [amd64|arm64] [--container]}"
 RELEASE="${2:?missing release}"
 ARCH="${3:-amd64}"
 MODE="${4:-vm}"

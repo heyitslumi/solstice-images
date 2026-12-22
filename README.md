@@ -5,7 +5,9 @@ Solstice-branded Incus cloud images, built with
 
 The definitions in `images/` are derived from the official Incus
 definitions in [lxc/lxc-ci](https://github.com/lxc/lxc-ci/tree/main/images)
-(`debian.yaml`, `ubuntu.yaml`), with Solstice branding added on top:
+(`debian.yaml`, `ubuntu.yaml`, `almalinux.yaml`, `rockylinux.yaml`,
+`alpine.yaml`, `fedora.yaml`, `archlinux.yaml`, `centos.yaml`), with
+Solstice branding added on top:
 
 - `/etc/motd` + `/etc/issue.net` — "Welcome to Solstice ..."
 - `/etc/cloud/cloud.cfg.d/99-solstice.cfg` — Solstice cloud-init defaults
@@ -24,6 +26,12 @@ only builds cloud-init images.
 | --- | --- | --- |
 | `images/debian.yaml` | Debian 11 (Bullseye), 12 (Bookworm), 13 (Trixie) | `solstice/debian/<11\|12\|13>/cloud` |
 | `images/ubuntu.yaml` | Ubuntu 20.04 (Focal), 22.04 (Jammy), 24.04 (Noble), 26.04 (Resolute) | `solstice/ubuntu/<20.04\|22.04\|24.04\|26.04>/cloud` |
+| `images/almalinux.yaml` | AlmaLinux 8, 9, 10 | `solstice/almalinux/<8\|9\|10>/cloud` |
+| `images/rockylinux.yaml` | Rocky Linux 8, 9, 10 | `solstice/rockylinux/<8\|9\|10>/cloud` |
+| `images/alpine.yaml` | Alpine Linux 3.22, 3.23, 3.24, 3.25, edge | `solstice/alpine/<3.22\|3.23\|3.24\|3.25\|edge>/cloud` |
+| `images/fedora.yaml` | Fedora 44, 45 | `solstice/fedora/<44\|45>/cloud` |
+| `images/archlinux.yaml` | Arch Linux (`current`) | `solstice/archlinux/current/cloud` |
+| `images/centos.yaml` | CentOS Stream 9, 10 | `solstice/centos/<9-Stream\|10-Stream>/cloud` |
 
 All releases are built from the same definition per distro —
 the release is a build-time option (`-o image.release=...`), so
@@ -34,6 +42,11 @@ there is one yaml per distro, not per release.
 > and focal on 2025-06-28). If an old release stops building
 > upstream, check the bullseye/focal-specific blocks in the yamls
 > first.
+>
+> Upstream `archlinux` cloud images are `amd64`-only. Upstream
+> `almalinux`/`rockylinux`/`centos` `aaarch64` typos were fixed to
+> `aarch64`; `centos.yaml` still only gates `grub2-efi-aarch64` on
+> releases `7`/`8-Stream` upstream.
 
 ## Architectures
 
@@ -69,6 +82,12 @@ Or use the wrapper:
 ./scripts/build.sh ubuntu jammy arm64           # Ubuntu 22.04, arm64
 ./scripts/build.sh ubuntu noble amd64           # Ubuntu 24.04
 ./scripts/build.sh ubuntu resolute amd64        # Ubuntu 26.04
+./scripts/build.sh almalinux 9 amd64            # AlmaLinux 9
+./scripts/build.sh rockylinux 9 amd64           # Rocky Linux 9
+./scripts/build.sh alpine 3.22 amd64            # Alpine Linux 3.22
+./scripts/build.sh fedora 44 amd64              # Fedora 44
+./scripts/build.sh archlinux current amd64      # Arch Linux (amd64 only upstream)
+./scripts/build.sh centos 9-Stream amd64        # CentOS Stream 9
 ./scripts/build.sh ubuntu noble amd64 --container
 ```
 
