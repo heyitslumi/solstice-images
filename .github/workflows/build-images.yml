@@ -1,0 +1,205 @@
+name: Build Solstice Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: Distribution definition in images/<distro>.yaml
+        required: true
+        type: choice
+        options:
+          - debian
+          - ubuntu
+          - almalinux
+          - rockylinux
+          - alpine
+          - fedora
+          - archlinux
+          - centos
+      release:
+        description: Release name (e.g. trixie, noble, 9, 3.22, 44, current, 9-Stream)
+        required: true
+        type: string
+      arch:
+        description: Target architecture
+        required: true
+        default: amd64
+        type: choice
+        options:
+          - amd64
+          - arm64
+      mode:
+        description: Image mode
+        required: true
+        default: vm
+        type: choice
+        options:
+          - vm
+          - container
+  schedule:
+    # Weekly full build — Sunday 03:00 UTC
+    - cron: '0 3 * * 0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+env:
+  DISTROBUILDER_VERSION: v3.4.0
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      release_tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Compute build matrix
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DISTRO: ${{ inputs.distro }}
+          INPUT_RELEASE: ${{ inputs.release }}
+          INPUT_ARCH: ${{ inputs.arch }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          if os.environ["EVENT_NAME"] == "workflow_dispatch":
+              matrix = [{
+                  "distro": os.environ["INPUT_DISTRO"],
+                  "release": os.environ["INPUT_RELEASE"],
+                  "arch": os.environ["INPUT_ARCH"],
+                  "mode": os.environ["INPUT_MODE"],
+              }]
+          else:
+              # Full server matrix from README.md (cloud VM images; archlinux is amd64-only upstream).
+              specs = [
+                  ("debian", ["bullseye", "bookworm", "trixie"], ["amd64", "arm64"]),
+                  ("ubuntu", ["focal", "jammy", "noble", "resolute"], ["amd64", "arm64"]),
+                  ("almalinux", ["8", "9", "10"], ["amd64", "arm64"]),
+                  ("rockylinux", ["8", "9", "10"], ["amd64", "arm64"]),
+                  ("alpine", ["3.22", "3.23", "3.24", "3.25", "edge"], ["amd64", "arm64"]),
+                  ("fedora", ["44", "45"], ["amd64", "arm64"]),
+                  ("archlinux", ["current"], ["amd64"]),
+                  ("centos", ["9-Stream", "10-Stream"], ["amd64", "arm64"]),
+              ]
+              matrix = [
+                  {"distro": distro, "release": release, "arch": arch, "mode": "vm"}
+                  for distro, releases, arches in specs
+                  for release in releases
+                  for arch in arches
+              ]
+
+          print(f"matrix={json.dumps(matrix)}")
+          PY
+
+      - name: Prepare GitHub Release
+        id: release
+        if: github.event_name == 'schedule' || github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="images-$(date -u +%Y-%m-%d)"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "$TARGET_SHA" \
+              --title "Solstice Images ${TAG}" \
+              --notes "Automated Solstice Incus cloud image build." \
+              --latest
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      DISTRO: ${{ matrix.distro }}
+      RELEASE: ${{ matrix.release }}
+      ARCH: ${{ matrix.arch }}
+      MODE: ${{ matrix.mode }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends \
+            btrfs-progs \
+            debootstrap \
+            dosfstools \
+            gdisk \
+            gpg \
+            qemu-utils \
+            rsync \
+            squashfs-tools \
+            xz-utils
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: false
+
+      - name: Install distrobuilder
+        env:
+          GOFLAGS: -tags=containers_image_storage_stub,containers_image_docker_daemon_stub,containers_image_openpgp
+        run: |
+          go install "github.com/lxc/distrobuilder/v3/distrobuilder@${DISTROBUILDER_VERSION}"
+          sudo install -m 0755 "$(go env GOPATH)/bin/distrobuilder" /usr/local/bin/distrobuilder
+          sudo distrobuilder --version
+
+      - name: Build image
+        run: |
+          if [ "$MODE" = "container" ]; then
+            ./scripts/build.sh "$DISTRO" "$RELEASE" "$ARCH" --container
+          else
+            ./scripts/build.sh "$DISTRO" "$RELEASE" "$ARCH"
+          fi
+
+          mkdir -p dist
+          PREFIX="${DISTRO}-${RELEASE}-${ARCH}-${MODE}"
+          sudo mv incus.tar.xz "dist/${PREFIX}-incus.tar.xz"
+          if [ "$MODE" = "vm" ]; then
+            sudo mv rootfs.qcow2 "dist/${PREFIX}-rootfs.qcow2"
+          else
+            sudo mv rootfs.squashfs "dist/${PREFIX}-rootfs.squashfs"
+          fi
+          sudo chown -R "$(id -u):$(id -g)" dist
+          (cd dist && sha256sum "${PREFIX}-incus.tar.xz" "${PREFIX}-rootfs."* > "${PREFIX}.sha256")
+          ls -lh dist/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.distro }}-${{ matrix.release }}-${{ matrix.arch }}-${{ matrix.mode }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload assets to GitHub Release
+        if: needs.prepare.outputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE_TAG" dist/* --clobber
