@@ -93,16 +93,29 @@ Or use the wrapper:
 
 ## Publish (simplestreams)
 
-Images are published to a static simplestreams tree with
-`incus-simplestreams` (from the `incus-extra` package on Debian):
+Scheduled (`0 3 * * 0`), `v*` tag, and `workflow_dispatch` runs with
+`publish_release=true` upload image artifacts to a GitHub Release and
+publish a static simplestreams v1 index (`streams/v1/index.json` +
+`streams/v1/images.json`) to GitHub Pages via
+`scripts/gen-simplestreams.py`:
 
 ```sh
-# pack a built image into the stream dir
-./scripts/publish.sh ./incus.tar.xz ./rootfs.qcow2 solstice/debian/13/cloud
-
-# serve the stream dir over https, then on each node:
-incus remote add solstice https://<image-server>/ --protocol simplestreams
+incus remote add solstice https://heyitslumi.github.io/solstice-images/ --protocol=simplestreams --public
 incus launch solstice:solstice/debian/13/cloud my-vm --vm
+```
+
+> Note: Incus's simplestreams client (`client/simplestreams_images.go`)
+> joins `item.path` onto the remote URL via `url.JoinPath`, so `incus
+> launch` / `image copy` cannot download full external GitHub Release
+> URLs directly from GitHub Pages without an HTTP 302 redirect proxy in
+> front.
+
+For a local standalone tree, `scripts/publish.sh` wraps
+`incus-simplestreams`:
+
+```sh
+# pack a built image into a local stream dir
+./scripts/publish.sh ./incus.tar.xz ./rootfs.qcow2 solstice/debian/13/cloud
 ```
 
 See `scripts/publish.sh` for the exact commands.

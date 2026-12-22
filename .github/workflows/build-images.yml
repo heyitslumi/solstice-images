@@ -36,6 +36,11 @@ on:
         options:
           - vm
           - container
+      publish_release:
+        description: Create/update GitHub Release and publish simplestreams index to GitHub Pages
+        required: false
+        default: false
+        type: boolean
   schedule:
     # Weekly full build — Sunday 03:00 UTC
     - cron: '0 3 * * 0'
@@ -101,7 +106,7 @@ jobs:
 
       - name: Prepare GitHub Release
         id: release
-        if: github.event_name == 'schedule' || github.ref_type == 'tag'
+        if: github.event_name == 'schedule' || github.ref_type == 'tag' || inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
           REF_TYPE: ${{ github.ref_type }}
@@ -186,7 +191,10 @@ jobs:
             sudo mv rootfs.squashfs "dist/${PREFIX}-rootfs.squashfs"
           fi
           sudo chown -R "$(id -u):$(id -g)" dist
-          (cd dist && sha256sum "${PREFIX}-incus.tar.xz" "${PREFIX}-rootfs."* > "${PREFIX}.sha256")
+          (cd dist && {
+            sha256sum "${PREFIX}-incus.tar.xz" "${PREFIX}-rootfs."* > "${PREFIX}.sha256"
+            cat "${PREFIX}-incus.tar.xz" "${PREFIX}-rootfs."* | sha256sum | awk '{print $1}' > "${PREFIX}.combined.sha256"
+          })
           ls -lh dist/
 
       - name: Upload workflow artifact
@@ -203,3 +211,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "$RELEASE_TAG" dist/* --clobber
+
+  publish-index:
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.outputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate simplestreams v1 index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --json tagName,publishedAt,createdAt,assets > release.json
+          mkdir -p sums pages/streams/v1
+          gh release download "$RELEASE_TAG" -p '*.sha256' -D sums
+          python3 scripts/gen-simplestreams.py \
+            --release-json release.json \
+            --sums-dir sums \
+            --out-dir pages/streams/v1
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
