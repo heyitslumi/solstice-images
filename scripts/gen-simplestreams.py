@@ -5,7 +5,8 @@ Usage:
   python3 scripts/gen-simplestreams.py \
     --release-json release.json \
     --sums-dir sums \
-    --out-dir pages/streams/v1
+    --out-dir pages/streams/v1 \
+    [--base-url https://github.com/heyitslumi/solstice-images]
 """
 import argparse
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import quote
 
 ASSET_RE = re.compile(
     r"^(?P<distro>[^-]+)-(?P<release>.+)-(?P<arch>amd64|arm64)-(?P<mode>vm|container)"
@@ -78,7 +80,17 @@ def load_checksums(sums_dir: Path, prefix: str) -> tuple[dict[str, str], str]:
     return file_hashes, combined
 
 
-def generate(release: dict, sums_dir: Path) -> tuple[dict, dict]:
+def asset_path(tag: str, name: str, base_url: str) -> str:
+    rel = f"releases/download/{quote(tag, safe='.-_~+')}/{quote(name, safe='.-_~+')}"
+    if base_url:
+        return f"{base_url.rstrip('/')}/{rel}"
+    return rel
+
+
+def generate(release: dict, sums_dir: Path, base_url: str = "") -> tuple[dict, dict]:
+    tag = (release.get("tagName") or "").strip()
+    if not tag:
+        raise ValueError("release JSON is missing tagName")
     ts = parse_timestamp(release)
     base_version = ts.strftime("%Y%m%d_%H:%M")
 
@@ -142,7 +154,7 @@ def generate(release: dict, sums_dir: Path) -> tuple[dict, dict]:
             "ftype": "incus.tar.xz",
             "sha256": meta_sha,
             "size": int(meta_asset["size"]),
-            "path": meta_asset["url"],
+            "path": asset_path(tag, meta_asset["name"], base_url),
             combined_field: combined,
         }
         if ftype == "root.tar.xz":
@@ -155,7 +167,7 @@ def generate(release: dict, sums_dir: Path) -> tuple[dict, dict]:
                     "ftype": ftype,
                     "sha256": root_sha,
                     "size": int(root_asset["size"]),
-                    "path": root_asset["url"],
+                    "path": asset_path(tag, root_asset["name"], base_url),
                 },
             }
         }
@@ -186,10 +198,19 @@ def main() -> int:
     parser.add_argument("--release-json", required=True, type=Path)
     parser.add_argument("--sums-dir", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)
+    parser.add_argument(
+        "--base-url",
+        default="",
+        help="Optional origin/repo prefix to emit full URLs instead of relative releases/download/<tag>/<asset> paths",
+    )
     args = parser.parse_args()
 
     release = json.loads(args.release_json.read_text(encoding="utf-8"))
-    index, images = generate(release, args.sums_dir)
+    try:
+        index, images = generate(release, args.sums_dir, base_url=args.base_url)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if not images["products"]:
         print("error: no complete images found to publish", file=sys.stderr)
         return 1

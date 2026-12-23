@@ -109,6 +109,7 @@ jobs:
         if: github.event_name == 'schedule' || github.ref_type == 'tag' || inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           TARGET_SHA: ${{ github.sha }}
@@ -209,6 +210,7 @@ jobs:
         if: needs.prepare.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "$RELEASE_TAG" dist/* --clobber
 
@@ -235,6 +237,7 @@ jobs:
       - name: Generate simplestreams v1 index
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$RELEASE_TAG" --json tagName,publishedAt,createdAt,assets > release.json
           mkdir -p sums pages/streams/v1

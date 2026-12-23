@@ -97,18 +97,23 @@ Scheduled (`0 3 * * 0`), `v*` tag, and `workflow_dispatch` runs with
 `publish_release=true` upload image artifacts to a GitHub Release and
 publish a static simplestreams v1 index (`streams/v1/index.json` +
 `streams/v1/images.json`) to GitHub Pages via
-`scripts/gen-simplestreams.py`:
+`scripts/gen-simplestreams.py`. By default it emits relative artifact
+paths (`releases/download/<tag>/<asset>`); pass `--base-url` if you
+want full URLs instead.
+
+Because Incus's simplestreams client joins `item.path` onto the remote
+URL via `url.JoinPath`, deploy the Cloudflare Worker in `worker/` and
+point Incus at the Worker URL:
+
+- `/streams/v1/*` proxies from `https://heyitslumi.github.io/solstice-images/streams/v1/*`
+- `/releases/download/<tag>/<asset>` returns `302` to `https://github.com/heyitslumi/solstice-images/releases/download/<tag>/<asset>`
 
 ```sh
-incus remote add solstice https://heyitslumi.github.io/solstice-images/ --protocol=simplestreams --public
+cd worker && wrangler deploy
+
+incus remote add solstice https://<worker-host>/ --protocol=simplestreams --public
 incus launch solstice:solstice/debian/13/cloud my-vm --vm
 ```
-
-> Note: Incus's simplestreams client (`client/simplestreams_images.go`)
-> joins `item.path` onto the remote URL via `url.JoinPath`, so `incus
-> launch` / `image copy` cannot download full external GitHub Release
-> URLs directly from GitHub Pages without an HTTP 302 redirect proxy in
-> front.
 
 For a local standalone tree, `scripts/publish.sh` wraps
 `incus-simplestreams`:

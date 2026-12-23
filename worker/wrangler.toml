@@ -1,0 +1,14 @@
+name = "solstice-images"
+main = "src/index.js"
+compatibility_date = "2026-12-23"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
